@@ -1,0 +1,57 @@
+name: Crawl universities
+
+# Twice a month (1st and 15th, 03:00 UTC = 08:00 PKT), plus a manual button.
+on:
+  schedule:
+    - cron: "0 3 1,15 * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (crawl but don't write to Supabase)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: crawler
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: crawler
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: crawler/requirements.txt
+
+      - run: pip install -r requirements.txt
+
+      - name: Parser tests
+        run: python -m pytest -q tests
+
+      - name: Crawl
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python main.py --dry-run --json crawl.json
+          else
+            python main.py --json crawl.json
+          fi
+
+      - name: Keep the crawl output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crawl-${{ github.run_id }}
+          path: crawler/crawl.json
+          if-no-files-found: ignore
+          retention-days: 30
