@@ -6,7 +6,8 @@ implement crawl(), and add an instance to ADAPTERS.
 
 from .base import Adapter
 from .fast import FastAdapter
+from .lums import LumsAdapter
 
-ADAPTERS: list[Adapter] = [FastAdapter()]
+ADAPTERS: list[Adapter] = [FastAdapter(), LumsAdapter()]
 
 __all__ = ["ADAPTERS", "Adapter"]
