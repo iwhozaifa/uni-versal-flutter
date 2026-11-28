@@ -5,9 +5,10 @@ implement crawl(), and add an instance to ADAPTERS.
 """
 
 from .base import Adapter
+from .bzu import BzuAdapter
 from .fast import FastAdapter
 from .lums import LumsAdapter
 
-ADAPTERS: list[Adapter] = [FastAdapter(), LumsAdapter()]
+ADAPTERS: list[Adapter] = [FastAdapter(), LumsAdapter(), BzuAdapter()]
 
 __all__ = ["ADAPTERS", "Adapter"]
