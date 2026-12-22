@@ -3,7 +3,7 @@
 Pages used:
   /programs.php?ptype=1&page=N   → undergraduate program cards
   /programs.php?ptype=2&page=N   → graduate (MS/MPhil) program cards
-Each card: h4.card-title (name), department badge, "Admission Requirements" paragraph.
+Each card (2026 redesign): .pp-name (name), .pp-dept (department), .pp-req .pp-rich (requirements).
 BZU doesn't publish per-program fees on these pages, so fee is left for the admin.
 """
 
@@ -36,18 +36,20 @@ def clean_program_name(name: str) -> str:
 def parse_cards(html: str, page_level: str) -> list[ProgramRecord]:
     soup = BeautifulSoup(html, "html.parser")
     out: list[ProgramRecord] = []
-    for card in soup.select(".program-card"):
-        title = card.select_one(".card-title")
+    for card in soup.select(".pp-card"):
+        title = card.select_one(".pp-name")
         if not title:
             continue
         raw = clean_space(title.get_text()) or ""
+        if not raw:  # BZU publishes some cards with a blank title
+            continue
         level = level_of(raw)
         if level is None:
             continue
         if page_level == "MS" and level == "UG":
             level = "MS"  # e.g. "M.Phil. Program" on the graduate page
-        dept = card.select_one(".dept-badge")
-        req = card.select_one(".card-text p")
+        dept = card.select_one(".pp-dept")
+        req = card.select_one(".pp-req .pp-rich")
         elig = clean_space(req.get_text()) if req else None
         if elig and elig.upper() in ("N/A", "NA", "-"):
             elig = None
