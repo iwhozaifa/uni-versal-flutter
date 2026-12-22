@@ -1,14 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app.dart';
-import '../routes/routes.dart';
-import '../../../core/theme/tokens.dart';
 import 'auth_service.dart';
-import 'auth_layout.dart';
 
+/// Sign in, or create an account with the same form. Pops once signed in.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, this.args = const LoginArgs()});
-  final LoginArgs args;
+  const LoginScreen({super.key, this.signUp = false});
+
+  /// Open on the create-account form instead of sign in.
+  final bool signUp;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -16,128 +16,99 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _form = GlobalKey<FormState>();
+  final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  late bool _signUp = widget.signUp;
   bool _busy = false;
-  bool _obscure = true;
-  String? _error;
+  bool _hidden = true;
 
   @override
   void dispose() {
-    _email.dispose();
-    _password.dispose();
+    for (final c in [_name, _email, _password]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
-    final app = AppScope.read(context);
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+    final app = AppScope.of(context);
+    setState(() => _busy = true);
     try {
-      await app.auth.signIn(email: _email.text, password: _password.text);
+      if (_signUp) {
+        await app.auth.signUp(_name.text, _email.text, _password.text);
+      } else {
+        await app.auth.signIn(_email.text, _password.text);
+      }
       await app.reloadProfile();
-      if (!mounted) return;
-      app.toast('Welcome back, ${app.profile?.firstName ?? ''}'.trim());
-      _continue();
+      // Sign-up without a session means the project requires email confirmation.
+      if (!app.signedIn) app.toast('Check your inbox to confirm your email, then sign in.');
+      if (app.signedIn && mounted) Navigator.of(context).pop();
     } catch (e) {
-      setState(() => _error = AuthService.describe(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      app.toast(AuthService.describe(e));
     }
-  }
-
-  /// Go where the user was heading, or pop back with `true`.
-  void _continue() {
-    final nav = Navigator.of(context);
-    final to = widget.args.redirectTo;
-    if (to != null && to != Routes.login) {
-      nav.pushReplacementNamed(to, arguments: widget.args.redirectArgs);
-    } else if (nav.canPop()) {
-      nav.pop(true);
-    } else {
-      nav.pushReplacementNamed(Routes.shell);
-    }
-  }
-
-  Future<void> _goSignup() async {
-    final ok = await Navigator.of(context).pushNamed<bool>(Routes.signup, arguments: widget.args);
-    if (ok == true && mounted && AppScope.read(context).signedIn) _continue();
+    if (mounted) setState(() => _busy = false);
   }
 
   @override
-  Widget build(BuildContext context) {
-    return AuthLayout(
-      kicker: 'Sign in',
-      headline: 'Good to see you ',
-      italic: 'again.',
-      note: widget.args.reason ?? 'Browsing is open to everyone. An account keeps your shortlist and comparisons.',
-      children: [
-        Form(
-          key: _form,
-          child: AutofillGroup(
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(),
+    // Centred vertically; scrolls when the keyboard leaves too little room.
+    body: Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        child: AutofillGroup(
+          child: Form(
+            key: _form,
             child: Column(
+              spacing: 16,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Text(_signUp ? 'Create account' : 'Sign in', style: Theme.of(context).textTheme.headlineMedium),
+                if (_signUp)
+                  TextFormField(
+                    controller: _name,
+                    textInputAction: TextInputAction.next,
+                    textCapitalization: TextCapitalization.words,
+                    autofillHints: const [AutofillHints.name],
+                    decoration: const InputDecoration(labelText: 'Full name'),
+                    validator: (v) => v!.trim().isEmpty ? 'Enter your name' : null,
+                  ),
                 TextFormField(
                   controller: _email,
                   keyboardType: TextInputType.emailAddress,
-                  autofillHints: const [AutofillHints.email],
                   textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.email],
                   decoration: const InputDecoration(labelText: 'Email'),
-                  validator: Validators.email,
+                  validator: (v) => v!.contains('@') ? null : 'Enter a valid email',
                 ),
-                const SizedBox(height: Space.m - 2),
                 TextFormField(
                   controller: _password,
-                  obscureText: _obscure,
-                  autofillHints: const [AutofillHints.password],
-                  textInputAction: TextInputAction.done,
-                  onFieldSubmitted: (_) => _submit(),
+                  obscureText: _hidden,
+                  autofillHints: [_signUp ? AutofillHints.newPassword : AutofillHints.password],
+                  onFieldSubmitted: (_) => _busy ? null : _submit(),
                   decoration: InputDecoration(
                     labelText: 'Password',
                     suffixIcon: IconButton(
-                      tooltip: _obscure ? 'Show password' : 'Hide password',
-                      icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                      onPressed: () => setState(() => _obscure = !_obscure),
+                      tooltip: _hidden ? 'Show password' : 'Hide password',
+                      onPressed: () => setState(() => _hidden = !_hidden),
+                      icon: Icon(_hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined),
                     ),
                   ),
-                  validator: (v) => (v == null || v.isEmpty) ? 'Enter your password' : null,
+                  validator: (v) => v!.length < 8 ? 'Use at least 8 characters' : null,
                 ),
-                AnimatedSize(
-                  duration: Motion.small,
-                  curve: Motion.ease,
-                  child: _error == null
-                      ? const SizedBox(height: Space.l)
-                      : Padding(
-                          padding: const EdgeInsets.symmetric(vertical: Space.m),
-                          child: Text(
-                            _error!,
-                            style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w500),
-                          ),
-                        ),
-                ),
-                FilledButton(
-                  onPressed: _busy ? null : _submit,
-                  child: _busy
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('Sign in'),
-                ),
-                const SizedBox(height: Space.m),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text('New here?', style: Theme.of(context).textTheme.bodyMedium),
-                    TextButton(onPressed: _busy ? null : _goSignup, child: const Text('Create an account')),
-                  ],
+                const SizedBox(height: 8),
+                FilledButton(onPressed: _busy ? null : _submit, child: Text(_signUp ? 'Create account' : 'Sign in')),
+                TextButton(
+                  onPressed: () => setState(() => _signUp = !_signUp),
+                  child: Text(_signUp ? 'I already have an account' : 'New here? Create an account'),
                 ),
               ],
             ),
           ),
         ),
-      ],
-    );
-  }
+      ),
+    ),
+  );
 }
