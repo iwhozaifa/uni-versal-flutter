@@ -1,295 +1,126 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app.dart';
+import '../../../core/format.dart';
+import '../../../core/theme.dart';
+import '../../../core/widgets.dart';
 import '../../auth_admin/routes/routes.dart';
-import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/utils/format.dart';
-import '../links.dart';
-import '../../../core/widgets/editorial.dart';
-import '../../../core/widgets/empty_state.dart';
-import '../../../core/widgets/top_bar.dart';
-import '../widgets/uni_cover.dart';
-import '../../data_backend/models/university.dart';
-import '../../auth_admin/shell/home_shell.dart';
+import '../../data_backend/models/program.dart';
+import '../../matching/matcher.dart';
+import '../../matching/matches_screen.dart';
 
-/// Up to three universities side by side. Each row is labelled once across
-/// the full width, then the three values sit beneath — readable on a phone.
+/// Two or three programs side by side.
 class CompareScreen extends StatelessWidget {
-  const CompareScreen({super.key, this.standalone = false});
-  final bool standalone;
+  const CompareScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final body = _content(context);
-    return standalone ? Scaffold(body: body) : body;
-  }
-
-  Widget _content(BuildContext context) {
     final app = AppScope.of(context);
-    final t = Theme.of(context).textTheme;
-    final pal = Palette.of(context);
-    final list = app.compare;
+    final programs = app.compare;
+    final s = app.student;
+    final checks = [
+      for (final p in programs) s != null && s.ready && p.level == Level.ug ? ProgramMatcher.check(s, p) : null,
+    ];
 
-    Widget header = Padding(
-      padding: const EdgeInsets.fromLTRB(Space.gutter, Space.s, Space.gutter, Space.m),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text.rich(
-            TextSpan(
-              children: [
-                const TextSpan(text: 'Side by '),
-                TextSpan(
-                  text: 'side.',
-                  style: TextStyle(fontStyle: FontStyle.italic, color: pal.accent),
-                ),
-              ],
-            ),
-            style: t.displayMedium,
-          ),
-          const SizedBox(height: Space.s),
-          Kicker('${list.length} of ${UniversalAppState.maxCompare} chosen'),
-        ],
-      ),
-    );
-
-    if (!app.signedIn || list.isEmpty) {
-      return Column(
-        children: [
-          const TopBar(),
-          header,
-          Expanded(
-            child: EmptyState(
-              kicker: 'Compare',
-              title: app.signedIn ? 'Pick up to three universities.' : 'Sign in to compare.',
-              body: 'Open any university and tap the column icon at the top. Fees, program counts and scholarships line up here.',
-              action: app.signedIn
-                  ? FilledButton(
-                      onPressed: () => HomeShell.go(context, ShellTab.explore),
-                      child: const Text('Browse universities'),
-                    )
-                  : FilledButton(
-                      onPressed: () => Navigator.of(context).pushNamed(Routes.login),
-                      child: const Text('Sign in'),
-                    ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    // Lowest fees get highlighted.
-    int? lowest(int? Function(University) f) {
-      final v = list.map(f).whereType<int>();
-      return v.isEmpty ? null : v.reduce((a, b) => a < b ? a : b);
-    }
-
-    final lowUg = list.length > 1 ? lowest((u) => u.minFeeUg) : null;
-    final lowMs = list.length > 1 ? lowest((u) => u.minFeeMs) : null;
-    final mostPrograms = list.length > 1 ? list.map((u) => u.programCount).reduce((a, b) => a > b ? a : b) : null;
-
-    return Column(
+    Widget row(String label, List<Widget> cells) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const TopBar(),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: Space.xxl),
-            children: [
-              header,
-              // Covers + names
-              _Row(
-                cells: [
-                  for (final u in list)
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: UniCover(university: u, height: 72),
-                        ),
-                        const SizedBox(height: 8),
-                        InkWell(
-                          onTap: () => Navigator.of(context).pushNamed(Routes.university, arguments: u),
-                          child: Text(u.name, style: t.titleMedium!.copyWith(fontFamily: Fonts.display), maxLines: 4),
-                        ),
-                        const SizedBox(height: 4),
-                        InkWell(
-                          onTap: () => app.removeFromCompare(u.id),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Kicker('Remove ×', color: pal.text3),
+        const Divider(height: 25),
+        Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
+        const SizedBox(height: 4),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [for (final c in cells) Expanded(child: c)],
+        ),
+      ],
+    );
+    List<Widget> text(String? Function(Program) of) => [for (final p in programs) Text(of(p) ?? 'Not published')];
+
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          children: [
+            Header('Compare', leading: backButton(context)),
+            if (programs.length < 2)
+              const Text('Add at least two programs. Use the compare button on a match or a program page.'),
+            if (programs.isNotEmpty) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 12,
+                children: [
+                  for (final p in programs)
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          RoundIcon(Icons.close, 'Remove ${p.name}', () => app.toggleCompare(p)),
+                          const SizedBox(height: 8),
+                          InkWell(
+                            onTap: () => Navigator.of(context).pushNamed(Routes.program, arguments: p),
+                            child: Text(p.name, style: Theme.of(context).textTheme.titleMedium),
                           ),
-                        ),
-                      ],
-                    ),
-                ],
-                slots: UniversalAppState.maxCompare,
-                emptySlot: _AddSlot(onTap: () => HomeShell.go(context, ShellTab.explore)),
-              ),
-              _Labelled(
-                label: 'City',
-                cells: [for (final u in list) _V(u.city.label, color: pal.cityAccent(context, u.city))],
-              ),
-              _Labelled(label: 'Sector', cells: [for (final u in list) _V(u.sector ?? '—')]),
-              _Labelled(
-                label: 'Programs listed',
-                cells: [
-                  for (final u in list)
-                    _V('${u.programCount}', big: true, best: u.programCount == mostPrograms && u.programCount > 0),
-                ],
-              ),
-              _Labelled(
-                label: 'Lowest BS fee / semester',
-                cells: [
-                  for (final u in list)
-                    _V(Fmt.pkrShort(u.minFeeUg), big: true, best: u.minFeeUg != null && u.minFeeUg == lowUg),
-                ],
-              ),
-              _Labelled(
-                label: 'Lowest MS fee / semester',
-                cells: [
-                  for (final u in list)
-                    _V(Fmt.pkrShort(u.minFeeMs), big: true, best: u.minFeeMs != null && u.minFeeMs == lowMs),
-                ],
-              ),
-              _Labelled(
-                label: 'Scholarships',
-                cells: [
-                  for (final u in list)
-                    _V(
-                      (u.scholarships?.trim().isNotEmpty ?? false) ? u.scholarships!.trim() : 'Not listed',
-                      small: true,
-                    ),
-                ],
-              ),
-              _Labelled(
-                label: 'Location',
-                cells: [
-                  for (final u in list)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 36)),
-                        onPressed: () => Links.open(Links.mapsFor(u)),
-                        icon: const Icon(Icons.map_outlined, size: 16),
-                        label: const Text('Maps'),
+                        ],
                       ),
                     ),
                 ],
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Space.gutter, Space.l, Space.gutter, 0),
-                child: Text(
-                  'Highlighted values are the best in this comparison. Fees are estimated per semester for the cheapest listed program.',
-                  style: t.bodySmall,
-                ),
-              ),
+              row('University', text((p) => p.universityName)),
+              row('City', text((p) => p.city?.label)),
+              if (checks.any((m) => m != null)) ...[
+                row('Your fit', [for (final m in checks) m == null ? const Text('Graduate') : FitLabel(m.fit)]),
+                row('Minimum Intermediate marks', [
+                  for (final m in checks) Text(m?.need == null ? 'Not published' : '${m!.need}%'),
+                ]),
+              ],
+              row('Fee per semester', [
+                for (final p in programs) Text(p.feePerSemester == null ? 'Not published' : Fmt.pkr(p.feePerSemester)),
+              ]),
+              row('Duration', text((p) => p.duration)),
+              row('Admissions', text((p) => p.admission(DateTime.now())?.text)),
+              row('Level', text((p) => p.level.label)),
             ],
-          ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
 
-class _Row extends StatelessWidget {
-  const _Row({required this.cells, this.slots, this.emptySlot});
-  final List<Widget> cells;
-  final int? slots;
-  final Widget? emptySlot;
+/// Sits above the dock while programs are picked for comparison.
+class CompareBar extends StatelessWidget {
+  const CompareBar(this.app, {super.key});
+  final UniversalAppState app;
 
   @override
   Widget build(BuildContext context) {
-    final count = slots ?? cells.length;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.gutter - 6),
+    final n = app.compare.length;
+    return Material(
+      color: AppTheme.accent,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var i = 0; i < count; i++)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: i < cells.length ? cells[i] : (emptySlot ?? const SizedBox()),
-              ),
+          IconButton(
+            tooltip: 'Clear comparison',
+            color: Colors.white,
+            onPressed: app.clearCompare,
+            icon: const Icon(Icons.close, size: 20),
+          ),
+          Expanded(
+            child: Text(
+              n == 1 ? 'Add one more to compare' : '$n programs',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+          ),
+          if (n > 1)
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Colors.white, minimumSize: const Size(96, 48)),
+              onPressed: () => Navigator.of(context).pushNamed(Routes.compare),
+              child: const Text('Compare'),
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _Labelled extends StatelessWidget {
-  const _Labelled({required this.label, required this.cells});
-  final String label;
-  final List<Widget> cells;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: Space.m),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Rule(indent: Space.gutter),
-          Padding(padding: const EdgeInsets.fromLTRB(Space.gutter, 10, Space.gutter, 8), child: Kicker(label)),
-          _Row(cells: cells, slots: UniversalAppState.maxCompare),
-        ],
-      ),
-    );
-  }
-}
-
-class _V extends StatelessWidget {
-  const _V(this.text, {this.big = false, this.small = false, this.best = false, this.color});
-  final String text;
-  final bool big;
-  final bool small;
-  final bool best;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    final pal = Palette.of(context);
-    final base = big
-        ? t.headlineSmall!.copyWith(fontWeight: FontWeight.w400)
-        : small
-        ? t.bodySmall!.copyWith(color: pal.text2)
-        : t.bodyMedium!.copyWith(color: pal.text1);
-    final style = base.copyWith(color: best ? pal.accent : color ?? base.color);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(text, style: style, maxLines: small ? 6 : 2, overflow: TextOverflow.ellipsis),
-        if (best)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Kicker('Best', color: pal.accent),
-          ),
-      ],
-    );
-  }
-}
-
-class _AddSlot extends StatelessWidget {
-  const _AddSlot({required this.onTap});
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final pal = Palette.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(4),
-      child: Container(
-        height: 72,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: pal.text4.withValues(alpha: 0.5)),
-        ),
-        child: Center(child: Icon(Icons.add_rounded, color: pal.text3)),
       ),
     );
   }
