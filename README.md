@@ -15,7 +15,7 @@ CS 281 Mobile Application Development, BSSE F24, Air University.
 | `supabase/schema.sql` | Tables, row-level security, views. Run once in Supabase |
 | `crawler/` | Python crawler (HEC roster + per-university adapters) |
 | `.github/workflows/crawl.yml` | Runs the crawler on the 1st and 15th of each month |
-| `test/` | Flutter unit, SQLite and widget tests |
+| `test/` | Flutter unit and SQLite tests |
 
 ### Modules: one per student
 
@@ -30,34 +30,60 @@ The project is one Flutter app and one repository. The code is split into three 
 ```
 lib/
   main.dart                    Supabase init (keys from --dart-define-from-file)
-  app.dart                     Shared: root state (setState) + AppScope InheritedWidget
-  core/                        Shared: design tokens, themes, city palette, formatters,
-                               editorial widgets, empty states, top bar
+  app.dart                     Shared: root state (setState) + AppScope InheritedWidget, theme
+  core/                        Shared: AsyncView (loading/error), formatters
 
   modules/auth_admin/          ── Student 1: Ammar Iqbal ──
-    auth/                      Login, sign-up, AuthService, Profile/roles
+    auth/                      Login/sign-up screen, AuthService + Profile
     shell/                     HomeShell: Scaffold, Drawer, Bottom Navigation Bar
-    routes/                    Named routes, route guards, onGenerateRoute
-    profile/                   "You" tab (theme, refresh role, sign out)
-    admin/                     Dashboard, review queue, records, edit forms, validators
+    routes/                    Named routes, route guard, onGenerateRoute
+    profile/                   Profile tab (academic results, refresh account, sign out)
+    admin/                     Review queue, edit-program form, validators
 
   modules/data_backend/        ── Student 2: Ali Huzaifa ──
     supabase_repo.dart         Reads approved data; admin approve/edit/remove calls
     models/                    University, Program
 
   modules/browsing/            ── Student 3: Emaan Safdar ──
-    explore/                   City selection, university list
+    explore/                   Home dashboard, and the full university list by city
     university/ program/       University detail with program list; program detail
-    search/                    Search screen and filter sheet
-    saved/                     SQLite SavedRepo and the offline Saved screen
-    compare/                   Side-by-side compare (up to 3)
-    widgets/                   University card, program row, cover, save button
+    search/                    Search as you type, on the phone, with one filter sheet
+    compare/                   Two or three programs side by side
+    saved/                     SQLite SavedRepo and the offline Saved screen (planning, applied, accepted)
     links.dart                 Google Maps and website links
+
+  modules/matching/            ── Onboarding and recommendations ──
+    onboarding_screen.dart     Welcome, 10th grade, 12th grade, interests
+    student.dart               What a student enters, O/A Level equivalence, study fields
+    matcher.dart               Checks a student against each program and ranks the result
+    matches_screen.dart        Matches tab, and the "Your fit" card on a program's page
+    merit.dart, merit_screen   Merit formulas, and the aggregate estimate
 ```
 
 Modules talk to each other only through `app.dart` (AppScope), the named routes in `auth_admin/routes`, and the models in `data_backend/models`.
 
-State management uses `setState` only. App-wide state (session, role, theme, compare list, saved ids) lives in the root `UniversalAppState`. Screens read it through `AppScope.of(context)`, an `InheritedWidget` that is built into Flutter.
+State management uses `setState` only. App-wide state (session, role, saved ids) lives in the root `UniversalAppState`. Screens read it through `AppScope.of(context)`, an `InheritedWidget` that is built into Flutter.
+
+---
+
+### How matching works
+
+Onboarding opens on first launch and can be skipped. Results are stored on the phone (`shared_preferences`) and never sent to Supabase. They need no account and can be edited or deleted from the Profile tab.
+
+1. **Equivalence.** O and A Level grades are converted with IBCC's published marks (A 85, B 75, C 65, D 55, E 45). A* counts as 90, the bottom of its range. The best 8 O Levels and best 3 A Levels count. The app labels this an estimate.
+2. **Criteria.** `ProgramMatcher.check` reads each program's published eligibility text for accepted groups, required subjects and minimum marks. "Second division" is read as 45%. Engineering always needs Physics and Mathematics.
+3. **Result.** *You qualify*, *Almost there* (right subjects, at most 5 points short), or *Ask first* (no criteria published). Other programs are hidden.
+4. **Order.** Chosen interests come first, then chosen cities, then how specifically the program asks for the student's background.
+
+The minimum is not the closing merit, and the app says so. The text is free-form, so after adding a university adapter, add its wording to `test/matcher_test.dart`.
+
+---
+
+### Merit formulas
+
+`merit.dart` holds the weights. FAST: computing and business 10% Matric, 40% Intermediate, 50% test; engineering 17/50/33 ([maqsad.io](https://www.maqsad.io/fast-aggregate-calculator), not FAST's own site, December 2026). BZU Computer Science: 100% Intermediate ([its own page](https://cs.bzu.edu.pk/meritcalc.php), 2022). For any other program the student enters the weights. Check these before each admission season.
+
+A program shows to students only when **its university is approved too**, so approve both in the review queue.
 
 ---
 
@@ -78,7 +104,7 @@ update public.profiles set role = 'admin'
 where id = (select id from auth.users where email = 'admin@example.com');
 ```
 
-Then, in the app, open **You → Refresh my role** (or sign out and back in).
+Then, in the app, open **Profile → Refresh account** (or sign out and back in).
 
 ## 2. Run the app (Android)
 
@@ -141,8 +167,7 @@ Sites that were checked and block automated requests (403) or didn't respond whe
 
 ```bash
 flutter analyze
-flutter test                                   # unit + SQLite + widget tests
-flutter test --update-goldens test/screens_test.dart   # re-render screen PNGs in test/goldens/
+flutter test                                   # unit, matching, onboarding and SQLite tests
 cd crawler && python -m pytest -q tests
 ```
 
@@ -150,15 +175,4 @@ cd crawler && python -m pytest -q tests
 
 ## Design notes
 
-The design idea is "a prospectus for the country". The app looks like a warm editorial prospectus, not a generic Material app:
-
-- **Type:** Fraunces, a serif, is used for display text, with italic city names. Instrument Sans with tabular figures is used for the UI. Both fonts are bundled so they work offline.
-- **Palette:** paper and ink tones, never pure black or white. Each city has its own accent, taken from its craft tradition:
-  - Islamabad: *Margalla pine*
-  - Lahore: *Mughal brick*
-  - Multan: *kashi-tile blue*
-
-  The selected city's accent tints the whole UI.
-- **Covers:** when a university has no image, its cover shows its initials on a faint eight-point *khatam* tile pattern in the city's colour.
-- **Motion:** one easing curve (power4-out), staggered list reveals, Hero covers between screens, and a spring on the save toggle. All of it turns off when the system asks for reduced motion.
-- **Dark theme:** a "Night" palette (warm charcoal and bone) with the city accents lightened. It can be toggled from the drawer or **You**.
+Stock Material 3 in black, white and greys with one brand colour (`#0B6E4F`) and the system font. Plain lists, motion only between onboarding steps (off when the phone has animations disabled) and no custom widget kit, so the app is easy to read and its complexity stays low.
