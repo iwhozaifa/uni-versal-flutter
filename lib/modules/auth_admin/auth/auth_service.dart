@@ -1,65 +1,44 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'profile.dart';
+class Profile {
+  const Profile({required this.id, required this.name, this.isAdmin = false});
 
-/// Thin wrapper over Supabase Auth + the `profiles` table.
+  final String id;
+  final String name;
+  final bool isAdmin;
+}
+
+/// Thin wrapper over Supabase Auth and the `profiles` table.
 class AuthService {
-  AuthService([this._override]);
+  GoTrueClient get _auth => Supabase.instance.client.auth;
 
-  final SupabaseClient? _override;
-  SupabaseClient get _client => _override ?? Supabase.instance.client;
+  Stream<AuthState> get changes => _auth.onAuthStateChange;
 
-  Stream<AuthState> get changes => _client.auth.onAuthStateChange;
+  User? get currentUser => _auth.currentUser;
 
-  User? get currentUser => _client.auth.currentUser;
+  Future<void> signIn(String email, String password) =>
+      _auth.signInWithPassword(email: email.trim(), password: password);
 
-  Future<void> signIn({required String email, required String password}) =>
-      _client.auth.signInWithPassword(email: email.trim(), password: password);
+  Future<void> signUp(String name, String email, String password) =>
+      _auth.signUp(email: email.trim(), password: password, data: {'full_name': name.trim()});
 
-  /// Returns true when the account needs email confirmation before first login.
-  Future<bool> signUp({required String fullName, required String email, required String password}) async {
-    final res = await _client.auth.signUp(
-      email: email.trim(),
-      password: password,
-      data: {'full_name': fullName.trim()},
-    );
-    return res.session == null;
-  }
+  Future<void> signOut() => _auth.signOut();
 
-  Future<void> signOut() => _client.auth.signOut();
-
-  /// Loads the role for the signed-in user. Falls back to student if the
+  /// Loads the role for the signed-in user. Falls back to student when the
   /// profile row can't be read (e.g. offline) so the app still works.
   Future<Profile?> loadProfile() async {
-    final user = _client.auth.currentUser;
+    final user = currentUser;
     if (user == null) return null;
-    final fallbackName = user.userMetadata?['full_name'] as String?;
+    final name = user.userMetadata?['full_name'] as String? ?? user.email ?? '';
     try {
-      final row = await _client.from('profiles').select('full_name, role').eq('id', user.id).maybeSingle();
-      return Profile(
-        id: user.id,
-        email: user.email ?? '',
-        fullName: row?['full_name'] as String? ?? fallbackName,
-        role: Role.parse(row?['role'] as String?),
-      );
+      final row = await Supabase.instance.client.from('profiles').select('role').eq('id', user.id).maybeSingle();
+      return Profile(id: user.id, name: name, isAdmin: row?['role'] == 'admin');
     } catch (_) {
-      return Profile(id: user.id, email: user.email ?? '', fullName: fallbackName);
+      return Profile(id: user.id, name: name);
     }
   }
 
   /// Human-readable message for auth errors.
-  static String describe(Object e) {
-    if (e is AuthException) {
-      final m = e.message.toLowerCase();
-      if (m.contains('invalid login')) return 'That email and password don\'t match.';
-      if (m.contains('already registered')) return 'An account with this email already exists.';
-      if (m.contains('email not confirmed')) return 'Confirm your email first — check your inbox.';
-      return e.message;
-    }
-    final s = e.toString().toLowerCase();
-    if (s.contains('socket') || s.contains('network') || s.contains('host lookup')) {
-      return 'No connection. Check your internet and try again.';
-    }
-    return 'Something went wrong. Please try again.';
-  }
+  static String describe(Object e) =>
+      e is AuthException ? e.message : 'Something went wrong. Check your internet connection.';
 }

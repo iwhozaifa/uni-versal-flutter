@@ -17,6 +17,14 @@ log = logging.getLogger("crawler.hec")
 HEC_LIST_URL = "https://www.hec.gov.pk/english/universities/pages/recognised.aspx"
 
 
+def extra_campuses() -> list[UniversityRecord]:
+    """Recognised sub-campuses the HEC list files under the main campus's city."""
+    return [
+        UniversityRecord(name="Air University Multan Campus", city="Multan", sector="Public",
+                         website="https://aumc.edu.pk", address="Bahawalpur Road, Multan"),
+    ]
+
+
 def parse_list(html: str, cities: tuple[str, ...] = CITIES) -> list[UniversityRecord]:
     """Parse the HEC list page. Each university is an <li data-position=...> card
     whose inner <li> carries City / Sector attributes and a 'read more' link."""
@@ -92,7 +100,7 @@ def find_og_image(html: str, base: str) -> str | None:
 
 def crawl(fetcher: Fetcher, cities: tuple[str, ...] = CITIES, with_details: bool = True,
           with_images: bool = True) -> list[UniversityRecord]:
-    unis = parse_list(fetcher.get(HEC_LIST_URL), cities)
+    unis = parse_list(fetcher.get(HEC_LIST_URL), cities) + [u for u in extra_campuses() if u.city in cities]
     log.info("HEC roster: %d universities in %s", len(unis), ", ".join(cities))
     if not with_details:
         return unis

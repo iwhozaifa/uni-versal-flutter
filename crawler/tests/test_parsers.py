@@ -3,7 +3,7 @@
 from datetime import date
 
 import hec
-from adapters import bzu, fast, lums
+from adapters import aumc, bzu, fast, lums
 from adapters.base import Adapter
 from records import UniversityRecord
 
@@ -51,18 +51,36 @@ def test_og_image():
 
 
 BZU_PAGE = """
-<div class="card program-card">
-  <span class="dept-badge"><a>School of Economics</a></span>
-  <h4 class="card-title">BS Economics (Morning/Evening Programs) Semester System</h4>
-  <div class="card-text"><h6>Admission Requirements:</h6><p>Intermediate with 2nd division.</p></div>
-</div>
-<div class="card program-card">
-  <span class="dept-badge"><a>Department of History and Civilization Studies</a></span>
-  <h4 class="card-title">M.Phil. Program Semester System</h4>
-  <div class="card-text"><p>N/A</p></div>
-</div>
-<div class="card program-card"><h4 class="card-title">PhD Economics</h4></div>
+<article class="pp-card">
+  <a class="pp-dept">School of Economics</a>
+  <h3 class="pp-name">BS Economics (Morning/Evening Programs) Semester System</h3>
+  <div class="pp-req"><h4>Admission requirements</h4><div class="pp-rich"><p>Intermediate with 2nd division.</p></div></div>
+</article>
+<article class="pp-card">
+  <a class="pp-dept">Department of History and Civilization Studies</a>
+  <h3 class="pp-name">M.Phil. Program Semester System</h3>
+  <div class="pp-req"><div class="pp-rich"><p>N/A</p></div></div>
+</article>
+<article class="pp-card"><h3 class="pp-name">PhD Economics</h3></article>
+<article class="pp-card"><a class="pp-dept">Department of Civil Engineering</a><h3 class="pp-name"> </h3></article>
 """
+
+
+AUMC_FEE = """
+<table><tr><th>Programs</th><th>Fee / Cr.Hr (Rs.)</th><th>Credit Hours</th><th>1st Sem Fee</th></tr>
+<tr><td colspan="4">Undergraduate Programs (BS)</td></tr>
+<tr><td>BS Computer Science</td><td>9,150</td><td>16</td><td>146,400</td></tr>
+<tr><td>MS Mathematics</td><td>9,000</td><td>11</td><td>99,000</td></tr>
+<tr><td>PhD Mathematics</td><td>7,000</td><td>10</td><td>70,000</td></tr></table>
+<!-- <table><tr><td>BS Old</td><td>1</td><td>1</td><td>1</td></tr></table> -->
+"""
+
+
+def test_aumc_fee_tables():
+    progs = aumc.parse_fee_tables(AUMC_FEE)
+    assert [(p.name, p.level, p.fee_per_semester_pkr) for p in progs] == [
+        ("BS Computer Science", "UG", 146400), ("MS Mathematics", "MS", 99000)]  # PhD and commented-out rows skipped
+    assert progs[0].fee_raw == "Rs 9,150 per credit hour, 16 credit hours in the first semester"
 
 
 def test_bzu_cards():

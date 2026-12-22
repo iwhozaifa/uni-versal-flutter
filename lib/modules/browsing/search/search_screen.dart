@@ -1,311 +1,227 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
-import '../../../app.dart';
-import '../../auth_admin/routes/routes.dart';
-import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/tokens.dart';
-import '../../../core/utils/format.dart';
-import '../../../core/widgets/editorial.dart';
-import '../../../core/widgets/empty_state.dart';
-import '../widgets/program_row.dart';
-import '../../../core/widgets/top_bar.dart';
-import '../widgets/university_card.dart';
+import '../../../core/async_view.dart';
+import '../../../core/theme.dart';
+import '../../../core/widgets.dart';
+import '../../data_backend/models/program.dart';
+import '../../data_backend/models/university.dart';
 import '../../data_backend/supabase_repo.dart';
-import 'filter_sheet.dart';
+import '../../matching/student.dart';
+import 'catalogue_search.dart';
 
-/// Search across all cities by university name, program, level and fee.
+/// Search as you type, with every filter in one sheet. A tab, and a page of its own from Home.
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  const SearchScreen({super.key, this.field, this.pushed = false});
+
+  /// Field to start filtered on.
+  final Field? field;
+
+  /// Opened from Home: shows a back button, and the keyboard unless a field was chosen.
+  final bool pushed;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  static const _suggestions = [
-    'Computer Science',
-    'Software Engineering',
-    'Electrical',
-    'BBA',
-    'Data Science',
-    'Psychology',
-    'Architecture',
-  ];
-
   final _text = TextEditingController();
-  SearchQuery _query = const SearchQuery();
-  SearchResults? _results;
-  Object? _error;
-  bool _loading = false;
-  Timer? _debounce;
-  int _requestId = 0;
+  late final _filters = SearchFilters()..field = widget.field;
 
   @override
   void dispose() {
-    _debounce?.cancel();
     _text.dispose();
     super.dispose();
   }
 
-  void _onText(String v) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 350), () => _run(_query.copyWith(text: v)));
-  }
-
-  Future<void> _run(SearchQuery q) async {
-    setState(() {
-      _query = q;
-      _error = null;
-    });
-    if (q.isEmpty) {
-      setState(() {
-        _results = null;
-        _loading = false;
-      });
-      return;
+  void _clear() => setState(() {
+    _text.clear();
+    for (final (_, clear) in _filters.active) {
+      clear();
     }
-    final id = ++_requestId;
-    setState(() => _loading = true);
-    try {
-      final r = await AppScope.read(context).repo.search(q);
-      if (!mounted || id != _requestId) return; // a newer search started
-      setState(() => _results = r);
-    } catch (e) {
-      if (mounted && id == _requestId) setState(() => _error = e);
-    } finally {
-      if (mounted && id == _requestId) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _openFilters() async {
-    final q = await FilterSheet.show(context, _query);
-    if (q != null) _run(q);
-  }
-
-  void _suggest(String s) {
-    _text.text = s;
-    _text.selection = TextSelection.collapsed(offset: s.length);
-    _run(_query.copyWith(text: s));
-  }
+  });
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    final pal = Palette.of(context);
-    final filters = _query.activeFilterCount;
-
+    final active = _filters.active;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const TopBar(),
         Padding(
-          padding: const EdgeInsets.fromLTRB(Space.gutter, Space.s, Space.gutter, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          child: Row(
+            spacing: 8,
             children: [
-              Text.rich(
-                TextSpan(
-                  children: [
-                    const TextSpan(text: 'Find a '),
-                    TextSpan(
-                      text: 'program.',
-                      style: TextStyle(fontStyle: FontStyle.italic, color: pal.accent),
-                    ),
-                  ],
+              if (widget.pushed) backButton(context),
+              Expanded(
+                child: TextField(
+                  controller: _text,
+                  autofocus: widget.pushed && widget.field == null,
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: 'Program or university',
+                    suffixIcon: _text.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear search',
+                            icon: const Icon(Icons.close),
+                            onPressed: () => setState(_text.clear),
+                          ),
+                  ),
+                  textInputAction: TextInputAction.search,
+                  onChanged: (_) => setState(() {}),
                 ),
-                style: t.displayMedium,
               ),
-              const SizedBox(height: Space.m),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _text,
-                      onChanged: _onText,
-                      onSubmitted: (v) => _run(_query.copyWith(text: v)),
-                      textInputAction: TextInputAction.search,
-                      decoration: InputDecoration(
-                        hintText: 'University or program',
-                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                        suffixIcon: _text.text.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: 'Clear',
-                                icon: const Icon(Icons.close_rounded, size: 18),
-                                onPressed: () {
-                                  _text.clear();
-                                  _run(_query.copyWith(text: ''));
-                                },
-                              ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: Space.s),
-                  SizedBox(
-                    height: 54,
-                    child: OutlinedButton(
-                      onPressed: _openFilters,
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        backgroundColor: filters > 0 ? pal.text1 : null,
-                        foregroundColor: filters > 0 ? Theme.of(context).scaffoldBackgroundColor : null,
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.tune_rounded, size: 19),
-                          if (filters > 0) ...[const SizedBox(width: 6), Text('$filters')],
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+              Badge(
+                isLabelVisible: active.isNotEmpty,
+                backgroundColor: AppTheme.accent,
+                label: Text('${active.length}'),
+                child: RoundIcon(Icons.tune, 'Filters', _openFilters),
               ),
-              if (filters > 0) ...[const SizedBox(height: Space.s + 2), _ActiveFilters(query: _query, onChanged: _run)],
             ],
           ),
         ),
-        // Only build the indeterminate bar while loading — it animates forever otherwise.
-        Padding(
-          padding: const EdgeInsets.only(top: Space.s),
-          child: SizedBox(height: 1.5, child: _loading ? const LinearProgressIndicator(minHeight: 1.5) : null),
-        ),
-        Expanded(child: _body(context)),
-      ],
-    );
-  }
-
-  Widget _body(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-
-    if (_error != null) {
-      return LoadError(error: _error!, onRetry: () => _run(_query));
-    }
-
-    if (_results == null) {
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(Space.gutter, Space.l, Space.gutter, Space.xl),
-        children: [
-          const Kicker('Popular searches'),
-          const SizedBox(height: Space.s + 2),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [for (final s in _suggestions) ActionChip(label: Text(s), onPressed: () => _suggest(s))],
-          ),
-          const SizedBox(height: Space.xl),
-          const Kicker('Tip'),
-          const SizedBox(height: Space.s),
-          Text(
-            'Use the filter button to set a fee range. A program under Rs 1.5 lac per semester is often a public university.',
-            style: t.bodyMedium,
-          ),
-        ],
-      );
-    }
-
-    final r = _results!;
-    if (r.isEmpty) {
-      return const EmptyState(
-        glyph: '∅',
-        kicker: 'No results',
-        title: 'Nothing matches that, yet.',
-        body: 'Try a broader term like “Engineering”, or widen the fee range.',
-      );
-    }
-
-    return ListView(
-      padding: const EdgeInsets.only(top: Space.m, bottom: Space.xxl),
-      children: [
-        if (r.universities.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.gutter),
-            child: Kicker('Universities · ${r.universities.length}'),
-          ),
-          const SizedBox(height: Space.s + 2),
-          SizedBox(
-            // Cover is fixed; the text block grows with the system font size.
-            height: 104 + MediaQuery.textScalerOf(context).scale(132),
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: Space.gutter),
-              itemCount: r.universities.length,
-              separatorBuilder: (_, _) => const SizedBox(width: Space.m),
-              itemBuilder: (context, i) => SizedBox(
-                width: 280,
-                child: UniversityCard(
-                  university: r.universities[i],
-                  compact: true,
-                  onTap: () => Navigator.of(context).pushNamed(Routes.university, arguments: r.universities[i]),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: Space.l),
-        ],
-        if (r.programs.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.gutter),
+        if (active.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
             child: Row(
+              spacing: 8,
               children: [
-                Expanded(child: Kicker('Programs · ${r.programs.length}${r.programs.length >= 80 ? '+' : ''}')),
-                Kicker('Lowest fee first'),
+                for (final (label, clear) in active)
+                  InputChip(
+                    label: Text(label),
+                    deleteButtonTooltipMessage: 'Remove $label',
+                    onDeleted: () => setState(clear),
+                  ),
               ],
             ),
           ),
-          const SizedBox(height: Space.xs),
-          const Rule(indent: Space.gutter),
-          for (var i = 0; i < r.programs.length; i++)
-            StaggerIn(
-              key: ValueKey(r.programs[i].id),
-              index: i,
-              child: ProgramRow(
-                program: r.programs[i],
-                showUniversity: true,
-                onTap: () => Navigator.of(context).pushNamed(Routes.program, arguments: r.programs[i]),
-              ),
-            ),
-        ],
+        Expanded(
+          child: AsyncView(() => (repo.universities(), repo.programs()).wait, ((List<University>, List<Program>) all) {
+            final (unis, programs) = searchCatalogue(_text.text, _filters, all.$1, all.$2);
+            // Someone typing usually wants a program; an empty search lists universities with programs first.
+            final rows = <Widget Function()>[
+              if (unis.isEmpty && programs.isEmpty)
+                () => Column(
+                  children: [
+                    const SizedBox(height: 48),
+                    const Icon(Icons.search_off, size: 48, color: AppTheme.muted),
+                    const SizedBox(height: 12),
+                    const Text('Nothing matches. Try fewer words or filters.', textAlign: TextAlign.center),
+                    TextButton(onPressed: _clear, child: const Text('Clear search and filters')),
+                  ],
+                ),
+              if (unis.isNotEmpty && _text.text.trim().isNotEmpty) ...[
+                () => SectionTitle('Universities (${unis.length})'),
+                for (final u in unis) () => UniCard(u),
+              ],
+              if (programs.isNotEmpty) ...[
+                () => SectionTitle('Programs (${programs.length})'),
+                for (final p in programs) () => ProgramCard(p),
+              ],
+              if (unis.isNotEmpty && _text.text.trim().isEmpty) ...[
+                () => SectionTitle('Universities (${unis.length})'),
+                for (final u in unis) () => UniCard(u),
+              ],
+            ];
+            return ListView.builder(
+              // A new search starts at the top instead of keeping the old position.
+              key: ValueKey((_text.text, [for (final a in _filters.active) a.$1].join())),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.fromLTRB(20, 0, 20, dockSpace(context)),
+              itemCount: rows.length,
+              itemBuilder: (_, i) => rows[i](),
+            );
+          }),
+        ),
       ],
     );
   }
-}
 
-/// Removable chips for each active filter.
-class _ActiveFilters extends StatelessWidget {
-  const _ActiveFilters({required this.query, required this.onChanged});
-  final SearchQuery query;
-  final ValueChanged<SearchQuery> onChanged;
+  void _openFilters() {
+    FocusScope.of(context).unfocus();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => StatefulBuilder(
+        builder: (context, setSheet) {
+          void apply(VoidCallback fn) {
+            setSheet(fn);
+            setState(() {});
+          }
 
-  @override
-  Widget build(BuildContext context) {
-    final q = query;
-    String feeLabel() {
-      if (q.minFee != null && q.maxFee != null) return '${Fmt.pkrShort(q.minFee)} – ${Fmt.pkrShort(q.maxFee)}';
-      if (q.maxFee != null) return 'Under ${Fmt.pkrShort(q.maxFee)}';
-      return 'Over ${Fmt.pkrShort(q.minFee)}';
-    }
-
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        if (q.level != null)
-          InputChip(
-            label: Text(q.level!.label),
-            onDeleted: () => onChanged(q.copyWith(level: () => null)),
-          ),
-        if (q.city != null)
-          InputChip(
-            label: Text(q.city!.label),
-            onDeleted: () => onChanged(q.copyWith(city: () => null)),
-          ),
-        if (q.minFee != null || q.maxFee != null)
-          InputChip(
-            label: Text(feeLabel()),
-            onDeleted: () => onChanged(q.copyWith(minFee: () => null, maxFee: () => null)),
-          ),
-      ],
+          // Tapping the selected chip clears that filter.
+          Widget group<T>(String title, Map<T, String> options, T? selected, ValueChanged<T?> set) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SectionTitle(title),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final MapEntry(:key, :value) in options.entries)
+                    ChoiceChip(
+                      label: Text(value),
+                      selected: key == selected,
+                      onSelected: (on) => apply(() => set(on ? key : null)),
+                    ),
+                ],
+              ),
+            ],
+          );
+          final f = _filters;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      group('Show', {true: 'Universities', false: 'Programs'}, f.unis, (v) => f.unis = v),
+                      group('Level', {for (final l in Level.values) l: l.label}, f.level, (v) => f.level = v),
+                      group('City', {for (final c in City.values) c: c.label}, f.city, (v) => f.city = v),
+                      group('Field', {for (final x in Field.values) x: x.label}, f.field, (v) => f.field = v),
+                      group('Fee per semester', SearchFilters.feeCaps, f.maxFee, (v) => f.maxFee = v),
+                      const Text(
+                        'A fee filter leaves out programs that publish no fee.',
+                        style: TextStyle(color: AppTheme.muted, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                  child: Row(
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: f.active.isEmpty
+                              ? null
+                              : () => apply(() {
+                                  for (final (_, clear) in f.active) {
+                                    clear();
+                                  }
+                                }),
+                          child: const Text('Clear all'),
+                        ),
+                      ),
+                      Expanded(
+                        child: FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Show results')),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
