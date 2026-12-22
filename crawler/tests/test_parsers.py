@@ -51,17 +51,18 @@ def test_og_image():
 
 
 BZU_PAGE = """
-<div class="card program-card">
-  <span class="dept-badge"><a>School of Economics</a></span>
-  <h4 class="card-title">BS Economics (Morning/Evening Programs) Semester System</h4>
-  <div class="card-text"><h6>Admission Requirements:</h6><p>Intermediate with 2nd division.</p></div>
-</div>
-<div class="card program-card">
-  <span class="dept-badge"><a>Department of History and Civilization Studies</a></span>
-  <h4 class="card-title">M.Phil. Program Semester System</h4>
-  <div class="card-text"><p>N/A</p></div>
-</div>
-<div class="card program-card"><h4 class="card-title">PhD Economics</h4></div>
+<article class="pp-card">
+  <a class="pp-dept">School of Economics</a>
+  <h3 class="pp-name">BS Economics (Morning/Evening Programs) Semester System</h3>
+  <div class="pp-req"><h4>Admission requirements</h4><div class="pp-rich"><p>Intermediate with 2nd division.</p></div></div>
+</article>
+<article class="pp-card">
+  <a class="pp-dept">Department of History and Civilization Studies</a>
+  <h3 class="pp-name">M.Phil. Program Semester System</h3>
+  <div class="pp-req"><div class="pp-rich"><p>N/A</p></div></div>
+</article>
+<article class="pp-card"><h3 class="pp-name">PhD Economics</h3></article>
+<article class="pp-card"><a class="pp-dept">Department of Civil Engineering</a><h3 class="pp-name"> </h3></article>
 """
 
 
